@@ -1,3 +1,6 @@
+// 用法:
+// nvcc -O2 convolutionLayer.cu -lcublas -lcurand -o conv
+// ./conv [N Cin Cout H W]
 #include "common.cuh"
 
 constexpr int KS = 3;       // kernel size
@@ -165,8 +168,7 @@ static double numeric_grad(float *p, int idx, double eps, const float *X,
 }
 
 // im2col / col2im 伴随测试: <im2col(x), c> == <x, col2im(c)>
-void test_im2col_adjoint() {
-  const int Cin = 5, H = 7, W = 11;
+void test_im2col_adjoint(int Cin, int H, int W) {
   const int HW = H * W, K = Cin * KS * KS;
   printf("=== im2col / col2im adjoint (Cin=%d, H=%d, W=%d) ===\n", Cin, H, W);
 
@@ -199,9 +201,7 @@ void test_im2col_adjoint() {
   cudaFree(img);
 }
 
-void test_conv() {
-  // 故意取非 2 的幂且 H != W, 容易暴露下标 / 转置写错的问题
-  const int N = 3, Cin = 5, Cout = 7, H = 7, W = 11;
+void test_conv(int N, int Cin, int Cout, int H, int W) {
   const int HW = H * W, K = Cin * KS * KS;
   printf("=== Conv layer (N=%d, Cin=%d, Cout=%d, H=%d, W=%d) ===\n", N, Cin,
          Cout, H, W);
@@ -259,8 +259,8 @@ void test_conv() {
     }
   };
 
-  check("dW", Wt, Cin * Cout, d2h(dW, Cout * K));
-  check("dX", X, N * Cin, d2h(dX, N * Cin * HW));
+  check("dW", Wt, Cout * K, d2h(dW, Cout * K));
+  check("dX", X, N * Cin * HW, d2h(dX, N * Cin * HW));
   check("db", b, Cout, d2h(db, Cout));
   printf("[grad check] worst rel err = %.3e -> %s\n", worst,
          worst < 1e-2 ? "PASS" : "FAIL");
@@ -275,10 +275,27 @@ void test_conv() {
   cudaFree(db);
 }
 
-int main() {
+int main(int argc, char *argv[]) {
+  // 默认故意取非 2 的幂且 H != W, 容易暴露下标 / 转置写错的问题
+  int N = 3, Cin = 5, Cout = 7, H = 7, W = 11;
+  if (argc == 6) {
+    N = atoi(argv[1]);
+    Cin = atoi(argv[2]);
+    Cout = atoi(argv[3]);
+    H = atoi(argv[4]);
+    W = atoi(argv[5]);
+  } else if (argc != 1) {
+    fprintf(stderr, "usage: %s [N Cin Cout H W]\n", argv[0]);
+    return 1;
+  }
+  if (N <= 0 || Cin <= 0 || Cout <= 0 || H <= 0 || W <= 0) {
+    fprintf(stderr, "N, Cin, Cout, H, W must be positive\n");
+    return 1;
+  }
+
   CUBLAS_CHECK(cublasCreate(&g_cublas));
-  test_im2col_adjoint();
-  test_conv();
+  test_im2col_adjoint(Cin, H, W);
+  test_conv(N, Cin, Cout, H, W);
   CUBLAS_CHECK(cublasDestroy(g_cublas));
   return 0;
 }

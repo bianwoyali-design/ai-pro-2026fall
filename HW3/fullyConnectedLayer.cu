@@ -1,3 +1,6 @@
+// 用法:
+// nvcc -O2 fullyConnectedLayer.cu -lcublas -lcurand -o fc
+// ./fc [N Cin Cout]
 #include "common.cuh"
 
 // CPU reference
@@ -84,9 +87,7 @@ static double numeric_grad(float *p, int idx, double eps, float *X, float *W,
   return (Lp - Lm) / (2.0 * eps);
 }
 
-void test_fc() {
-  // 故意取非 2 的幂, 容易暴露 ld / 转置写错的问题
-  const int N = 283, Cin = 1302, Cout = 29;
+void test_fc(int N, int Cin, int Cout) {
   printf("=== FC layer (N=%d, Cin=%d, Cout=%d) ===\n", N, Cin, Cout);
 
   float *X = dalloc(N * Cin), *W = dalloc(Cin * Cout), *b = dalloc(Cout);
@@ -154,9 +155,24 @@ void test_fc() {
   cudaFree(db);
 }
 
-int main() {
+int main(int argc, char *argv[]) {
+  // 默认故意取非 2 的幂, 容易暴露 ld / 转置写错的问题
+  int N = 283, Cin = 1302, Cout = 29;
+  if (argc == 4) {
+    N = atoi(argv[1]);
+    Cin = atoi(argv[2]);
+    Cout = atoi(argv[3]);
+  } else if (argc != 1) {
+    fprintf(stderr, "usage: %s [N Cin Cout]\n", argv[0]);
+    return 1;
+  }
+  if (N <= 0 || Cin <= 0 || Cout <= 0) {
+    fprintf(stderr, "N, Cin, Cout must be positive\n");
+    return 1;
+  }
+
   CUBLAS_CHECK(cublasCreate(&g_cublas));
-  test_fc();
+  test_fc(N, Cin, Cout);
   CUBLAS_CHECK(cublasDestroy(g_cublas));
   return 0;
 }
