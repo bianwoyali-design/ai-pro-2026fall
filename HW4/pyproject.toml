@@ -1,0 +1,31 @@
+[project]
+name = "mytensor"
+version = "0.1.0"
+authors = [
+    { name = "bianwoyali", email = "bianwoyali@gmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "numpy>=2.4.6",
+    "torch==2.14.1+cu132",
+]
+
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }
+torchvision = { index = "pytorch-cu132" }
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://mirror.sjtu.edu.cn/pytorch-wheels/cu132"
+explicit = true
+
+[tool.setuptools]
+packages = ["mytensor"]
+
+# setup.py imports torch, so the build env needs the same torch as the runtime
+[tool.uv.extra-build-dependencies]
+mytensor = [{ requirement = "torch", match-runtime = true }]
