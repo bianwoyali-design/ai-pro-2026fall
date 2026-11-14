@@ -1,4 +1,9 @@
 #include "ops/activation.h"
+#include "ops/conv2d.h"
+#include "ops/cross_entropy.h"
+#include "ops/linear.h"
+#include "ops/max_pool2d.h"
+#include "ops/softmax.h"
 #include "tensor/device.h"
 #include "tensor/tensor.h"
 
@@ -52,10 +57,12 @@ PYBIND11_MODULE(_C, m) {
       .value("GPU", Device::GPU);
 
   py::class_<Tensor>(m, "Tensor")
+      // arg_v: the third argument is how the default shows up in signatures
+      // and generated stubs (otherwise it renders as "<Device.CPU: 0>").
       .def(py::init<const std::vector<uint64_t>, Device>(), py::arg("shape"),
-           py::arg("device") = Device::CPU)
+           py::arg_v("device", Device::CPU, "Device.CPU"))
       .def_static("from_numpy", &from_numpy, py::arg("array"),
-                  py::arg("device") = Device::CPU)
+                  py::arg_v("device", Device::CPU, "Device.CPU"))
       .def("numpy", &to_numpy)
       .def_property_readonly("shape", &Tensor::shape)
       .def_property_readonly("device", &Tensor::device)
@@ -71,4 +78,30 @@ PYBIND11_MODULE(_C, m) {
   m.def("sigmoid", &mytensor::sigmoid<float>, py::arg("x"));
   m.def("sigmoid_backward", &mytensor::sigmoid_backward<float>, py::arg("y"),
         py::arg("grad_output"));
+
+  m.def("softmax", &mytensor::softmax, py::arg("x"));
+
+  m.def("cross_entropy", &mytensor::cross_entropy, py::arg("logits"),
+        py::arg("label"), "Returns (loss, prob).");
+  m.def("cross_entropy_backward", &mytensor::cross_entropy_backward,
+        py::arg("prob"), py::arg("label"));
+
+  m.def("linear", &mytensor::linear, py::arg("x"), py::arg("weight"),
+        py::arg("bias"));
+  m.def("linear_backward", &mytensor::linear_backward, py::arg("x"),
+        py::arg("weight"), py::arg("grad_output"),
+        "Returns (grad_x, grad_weight, grad_bias).");
+
+  m.def("max_pool2d", &mytensor::max_pool2d, py::arg("x"),
+        py::arg("kernel_size") = 2, py::arg("stride") = 2,
+        py::arg("padding") = 0, "Returns (y, mask).");
+  m.def("max_pool2d_backward", &mytensor::max_pool2d_backward, py::arg("x"),
+        py::arg("mask"), py::arg("grad_output"), py::arg("kernel_size") = 2,
+        py::arg("stride") = 2, py::arg("padding") = 0);
+
+  m.def("conv2d", &mytensor::conv2d, py::arg("x"), py::arg("weight"),
+        py::arg("bias"));
+  m.def("conv2d_backward", &mytensor::conv2d_backward, py::arg("x"),
+        py::arg("weight"), py::arg("grad_output"),
+        "Returns (grad_x, grad_weight, grad_bias).");
 }

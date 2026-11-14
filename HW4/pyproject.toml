@@ -26,6 +26,11 @@ explicit = true
 [tool.setuptools]
 packages = ["mytensor"]
 
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
 # setup.py imports torch, so the build env needs the same torch as the runtime
 [tool.uv.extra-build-dependencies]
 mytensor = [{ requirement = "torch", match-runtime = true }]
