@@ -15,16 +15,22 @@ def find_topo_sort(node_list: List[Value]) -> List[Value]:
     根据输入边向后遍历。由于一个节点是在其所有前驱节点遍历后才被添加到排序中的，
     因此我们得到了一个拓扑排序。
     """
-    ## 请于此填写你的代码
-    raise NotImplementedError()
-    
+    visited = set()
+    topo_order = []
+    for node in node_list:
+        topo_sort_dfs(node, visited, topo_order)
+    return topo_order
 
 
 def topo_sort_dfs(node, visited, topo_order):
     """Post-order DFS"""
-    ## 请于此填写你的代码
-    raise NotImplementedError()
-    
+    if node in visited:
+        return
+    visited.add(node)
+    for input_node in node.inputs:
+        topo_sort_dfs(input_node, visited, topo_order)
+    # 所有输入都已加入后再加入自己
+    topo_order.append(node)
 
 def compute_gradient_of_variables(output_tensor, out_grad):
     """
@@ -41,9 +47,21 @@ def compute_gradient_of_variables(output_tensor, out_grad):
     # 根据我们要对其求梯度的 output_node，以逆拓扑排序遍历图。
     reverse_topo_order = list(reversed(find_topo_sort([output_tensor])))
 
-    ## 请于此填写你的代码
-    raise NotImplementedError()
-    
+    for node in reverse_topo_order:
+        # 逆拓扑序保证此时所有使用 node 的节点都已处理完，梯度贡献已收齐。
+        # 累加用的是 Tensor 的加法，梯度本身也是计算图中的节点，可以继续求导。
+        grads = node_to_output_grads_list[node]
+        grad = grads[0]
+        for g in grads[1:]:
+            grad = grad + g
+        node.grad = grad
+
+        if node.is_leaf():
+            continue
+
+        input_grads = node.op.gradient_as_tuple(grad, node)
+        for input_node, input_grad in zip(node.inputs, input_grads):
+            node_to_output_grads_list.setdefault(input_node, []).append(input_grad)
 
 
 

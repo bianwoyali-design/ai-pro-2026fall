@@ -177,6 +177,26 @@ class TensorOp(Op):
         return tensor_cls.make_from_op(self, args)
 
 
+def _sum_to_shape(grad, shape):
+    """
+    广播的反向：把 grad 沿被广播的维度求和，还原成 shape。
+    被广播的维度包括 grad 多出来的前导维，以及 shape 中为 1 而 grad 中不为 1 的维。
+    求和与 reshape 都用 Tensor 运算完成，因此结果仍在计算图中。
+    """
+    shape = tuple(shape)
+    if tuple(grad.shape) == shape:
+        return grad
+    lead = len(grad.shape) - len(shape)
+    axes = tuple(range(lead)) + tuple(
+        i + lead
+        for i, d in enumerate(shape)
+        if d == 1 and grad.shape[i + lead] != 1
+    )
+    if axes:
+        grad = summation(grad, axes=axes)
+    return reshape(grad, shape)
+
+
 class EWiseAdd(TensorOp):
     def compute(self, a: np.ndarray, b: np.ndarray):
         return a + b
@@ -239,14 +259,12 @@ class PowerScalar(TensorOp):
         self.scalar = scalar
 
     def compute(self, a: np.ndarray) -> np.ndarray:
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return a**self.scalar
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        # d(a^n)/da = n * a^(n-1)
+        a = node.inputs[0]
+        return out_grad * self.scalar * power_scalar(a, self.scalar - 1)
 
 
 def power_scalar(a, scalar):
@@ -278,14 +296,12 @@ class EWiseDiv(TensorOp):
     """逐点相除"""
 
     def compute(self, a, b):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return a / b
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        # d(a/b)/da = 1/b,  d(a/b)/db = -a/b^2
+        a, b = node.inputs
+        return out_grad / b, -out_grad * a / (b * b)
 
 
 def divide(a, b):
@@ -297,14 +313,10 @@ class DivScalar(TensorOp):
         self.scalar = scalar
 
     def compute(self, a):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return a / self.scalar
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return out_grad / self.scalar
 
 
 def divide_scalar(a, scalar):
@@ -312,18 +324,19 @@ def divide_scalar(a, scalar):
 
 
 class Transpose(TensorOp):
+    """交换两个维度，axes 为 None 时交换最后两维"""
+
     def __init__(self, axes: Optional[tuple] = None):
         self.axes = axes
 
     def compute(self, a):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        if self.axes is None:
+            return np.swapaxes(a, -1, -2)
+        return np.swapaxes(a, self.axes[0], self.axes[1])
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        # 交换两维是自己的逆
+        return transpose(out_grad, self.axes)
 
 
 def transpose(a, axes=None):
@@ -335,14 +348,10 @@ class Reshape(TensorOp):
         self.shape = shape
 
     def compute(self, a):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return np.reshape(a, self.shape)
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return reshape(out_grad, node.inputs[0].shape)
 
 
 def reshape(a, shape):
@@ -354,14 +363,11 @@ class BroadcastTo(TensorOp):
         self.shape = shape
 
     def compute(self, a):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return np.broadcast_to(a, self.shape)
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        # 一个输入元素被复制到多个输出位置，梯度为这些位置之和
+        return _sum_to_shape(out_grad, node.inputs[0].shape)
 
 
 def broadcast_to(a, shape):
@@ -370,17 +376,25 @@ def broadcast_to(a, shape):
 
 class Summation(TensorOp):
     def __init__(self, axes: Optional[tuple] = None):
+        if isinstance(axes, list):
+            axes = tuple(axes)
         self.axes = axes
 
     def compute(self, a):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return np.sum(a, axis=self.axes)
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        # 先在被求和的维度上补回大小为 1 的维，再广播回输入形状
+        in_shape = node.inputs[0].shape
+        if self.axes is None:
+            axes = range(len(in_shape))
+        elif isinstance(self.axes, tuple):
+            axes = self.axes
+        else:
+            axes = (self.axes,)
+        axes = {ax % len(in_shape) for ax in axes}
+        kept_shape = tuple(1 if i in axes else d for i, d in enumerate(in_shape))
+        return broadcast_to(reshape(out_grad, kept_shape), in_shape)
 
 
 def summation(a, axes=None):
@@ -389,14 +403,14 @@ def summation(a, axes=None):
 
 class MatMul(TensorOp):
     def compute(self, a, b):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return np.matmul(a, b)
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        # 批量矩阵乘法会在批维上广播，因此还要把梯度求和回各自输入的形状
+        a, b = node.inputs
+        grad_a = matmul(out_grad, transpose(b))
+        grad_b = matmul(transpose(a), out_grad)
+        return _sum_to_shape(grad_a, a.shape), _sum_to_shape(grad_b, b.shape)
 
 
 def matmul(a, b):
@@ -405,14 +419,10 @@ def matmul(a, b):
 
 class Negate(TensorOp):
     def compute(self, a):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return -a
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return negate(out_grad)
 
 
 def negate(a):
@@ -421,14 +431,10 @@ def negate(a):
 
 class Log(TensorOp):
     def compute(self, a):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return np.log(a)
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return out_grad / node.inputs[0]
 
 
 def log(a):
@@ -437,14 +443,11 @@ def log(a):
 
 class Exp(TensorOp):
     def compute(self, a):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return np.exp(a)
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        # exp(a) 的导数就是它自己，即输出节点 node
+        return out_grad * node
 
 
 def exp(a):
@@ -453,14 +456,13 @@ def exp(a):
 
 class ReLU(TensorOp):
     def compute(self, a):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        return np.maximum(a, 0)
 
     def gradient(self, out_grad, node):
-        ## 请于此填写你的代码
-        raise NotImplementedError()
-        
+        # 掩码 1[a > 0] 是分段常数，其导数几乎处处为 0，因此作为常量节点
+        a = node.inputs[0].realize_cached_data()
+        mask = Tensor.make_const((a > 0).astype(a.dtype))
+        return out_grad * mask
 
 
 def relu(a):
