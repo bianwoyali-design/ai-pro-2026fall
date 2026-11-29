@@ -8,9 +8,13 @@
 理论上我们也不需要依赖hw5的内容，如果你需要的话，你可以将hw5对应代码copy到对应位置
 """
 
-# from task0_autodiff import *
-# from task0_operators import *
+import gzip
+import struct
+from pathlib import Path
+
 import numpy as np
+from task0_autodiff import *
+from task0_operators import *
 
 
 def parse_mnist():
@@ -20,8 +24,25 @@ def parse_mnist():
     所以不会规定你的输入的格式
     但需要使得输出包括X_tr, y_tr和X_te, y_te
     """
-    ## 请于此填写你的代码
-    raise NotImplementedError()
+    root = Path(__file__).resolve().parent / "data" / "mnist"
+
+    def read_idx(path):
+        with gzip.open(path, "rb") as f:
+            data = f.read()
+        _, _, ndim = struct.unpack_from(">HBB", data, 0)
+        shape = struct.unpack_from(f">{ndim}I", data, 4)
+        return np.frombuffer(data, dtype=np.uint8, offset=4 + 4 * ndim).reshape(shape)
+
+    def load(prefix):
+        X = read_idx(root / f"{prefix}-images-idx3-ubyte.gz")
+        y = read_idx(root / f"{prefix}-labels-idx1-ubyte.gz")
+        X = X.reshape(X.shape[0], -1).astype(np.float32) / 255.0
+        y = y.astype(np.int64)
+        return X, y
+
+    X_tr, y_tr = load("train")
+    X_te, y_te = load("t10k")
+    return X_tr, y_tr, X_te, y_te
 
 
 def set_structure(n, hidden_dim, k):
@@ -40,8 +61,9 @@ def set_structure(n, hidden_dim, k):
     return list(W1, W2)
     """
 
-    ## 请于此填写你的代码
-    raise NotImplementedError()
+    W1 = np.random.randn(n, hidden_dim).astype(np.float32) / np.sqrt(hidden_dim)
+    W2 = np.random.randn(hidden_dim, k).astype(np.float32) / np.sqrt(k)
+    return [W1, W2]
 
 
 def forward(X, weights):
@@ -57,8 +79,9 @@ def forward(X, weights):
     W2 = weights[1]
     return np.maximum(X@W1,0)@W2
     """
-    ## 请于此填写你的代码
-    raise NotImplementedError()
+    W1 = weights[0]
+    W2 = weights[1]
+    return np.maximum(X @ W1, 0) @ W2
 
 
 def softmax_loss(Z, y):
@@ -74,8 +97,10 @@ def softmax_loss(Z, y):
     Returns:
         Average softmax loss over the sample.
     """
-    ## 请于此填写你的代码
-    raise NotImplementedError()
+    m = Z.shape[0]
+    Z = Z - Z.max(axis=1, keepdims=True)
+    log_sum_exp = np.log(np.exp(Z).sum(axis=1))
+    return np.mean(log_sum_exp - Z[np.arange(m), y])
 
 
 def opti_epoch(
@@ -89,6 +114,21 @@ def opti_epoch(
         Adam_epoch(X, y, weights, lr=lr, batch=batch, beta1=beta1, beta2=beta2)
     else:
         SGD_epoch(X, y, weights, lr=lr, batch=batch)
+
+
+def compute_grads(X, y, weights):
+    W1, W2 = weights
+    m = X.shape[0]
+    Z1 = X @ W1
+    A1 = np.maximum(Z1, 0)
+    logits = A1 @ W2
+    E = np.exp(logits - logits.max(axis=1, keepdims=True))
+    S = E / E.sum(axis=1, keepdims=True)
+    I_y = np.zeros_like(S)
+    I_y[np.arange(m), y] = 1
+    G2 = S - I_y
+    G1 = (G2 @ W2.T) * (Z1 > 0)
+    return [X.T @ G1 / m, A1.T @ G2 / m]
 
 
 def SGD_epoch(X, y, weights, lr=0.1, batch=100):
@@ -107,8 +147,14 @@ def SGD_epoch(X, y, weights, lr=0.1, batch=100):
     Returns:
         None
     """
-    ## 请于此填写你的代码
-    raise NotImplementedError()
+    for i in range(0, X.shape[0], batch):
+        X_b, y_b = X[i : i + batch], y[i : i + batch]
+        grads = compute_grads(X_b, y_b, weights)
+        for j, g in enumerate(grads):
+            weights[j] -= lr * g
+
+
+_adam_state = {}
 
 
 def Adam_epoch(X, y, weights, lr=0.1, batch=100, beta1=0.9, beta2=0.999):
@@ -138,8 +184,26 @@ def Adam_epoch(X, y, weights, lr=0.1, batch=100, beta1=0.9, beta2=0.999):
     Returns:
         None
     """
-    ## 请于此填写你的代码
-    raise NotImplementedError()
+    eps = 1e-8
+    s = _adam_state
+    if s.get("weights") is not weights:
+        s["weights"] = weights
+        s["t"] = 0
+        s["m"] = [np.zeros_like(W) for W in weights]
+        s["v"] = [np.zeros_like(W) for W in weights]
+    m, v = s["m"], s["v"]
+
+    for i in range(0, X.shape[0], batch):
+        X_b, y_b = X[i : i + batch], y[i : i + batch]
+        s["t"] += 1
+        t = s["t"]
+        grads = compute_grads(X_b, y_b, weights)
+        for j, g in enumerate(grads):
+            m[j] = beta1 * m[j] + (1 - beta1) * g
+            v[j] = beta2 * v[j] + (1 - beta2) * g**2
+            m_hat = m[j] / (1 - beta1**t)
+            v_hat = v[j] / (1 - beta2**t)
+            weights[j] -= lr * m_hat / (np.sqrt(v_hat) + eps)
 
 
 def loss_err(h, y):

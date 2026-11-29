@@ -95,7 +95,15 @@ class Tensor(Value):
         return cpu()
 
     def backward(self, out_grad=None):
-        raise NotImplementedError()
+        from task0_autodiff import compute_gradient_of_variables
+
+        if out_grad is None:
+            out_grad = Tensor(
+                np.ones(self.shape, dtype=self.dtype),
+                device=self.device,
+                requires_grad=False,
+            )
+        compute_gradient_of_variables(self, out_grad)
 
     def __repr__(self):
         return "Tensor(" + str(self.realize_cached_data()) + ")"
